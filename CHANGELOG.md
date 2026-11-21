@@ -32,6 +32,10 @@ same request as before.
   webhook controller already mapped it into `vorgio_invoices.parent_invoice_id`,
   so the column is now filled for these children; every other invoice keeps
   `null`.
+- The first invoice of a recurring checkout now carries the month of its own
+  billing date as `billing_period` (a yearly checkout billed 2026-05-16 gets
+  `2026-05`, before `2027-05`); later cycles move on by one interval each.
+  Before, every generated invoice repeated the same period.
 - Positions with `mode: fixed` may now have a negative `amount_cents` (for
   example a "minus instalments already paid" line). The invoice total must
   stay at or above zero: otherwise `invoices()->create()` / `update()` throws
