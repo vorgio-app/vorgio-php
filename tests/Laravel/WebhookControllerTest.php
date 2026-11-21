@@ -104,6 +104,33 @@ it('upserts an Invoice mirror row and dispatches VorgioInvoiceSent on invoice.se
     Event::assertDispatched(VorgioInvoiceSent::class);
 });
 
+it('mirrors parent_invoice_id from an invoice.sent payload', function (array $parentField, ?string $expectedParentId): void {
+    Event::fake([VorgioInvoiceSent::class]);
+
+    $assoc = TestAssociation::create(['name' => 'X', 'email' => 'x@y.z']);
+    $assoc->vorgioBillable()->create(['vorgio_client_id' => 'cli_1']);
+
+    [$payload, $sig] = signedPayload('invoice.sent', [
+        'invoice' => [
+            'id' => 'inv_child_1',
+            'client_id' => 'cli_1',
+            'total_cents' => 4900,
+            'currency' => 'EUR',
+            ...$parentField,
+        ],
+    ]);
+
+    expect(postRawWebhook($payload, $sig)->status())->toBe(200);
+
+    $mirror = Invoice::query()->where('vorgio_invoice_id', 'inv_child_1')->first();
+    expect($mirror)->not->toBeNull()
+        ->and($mirror->parent_invoice_id)->toBe($expectedParentId);
+})->with([
+    'child of a recurring template' => [['parent_invoice_id' => 'inv_template_1'], 'inv_template_1'],
+    'explicit null' => [['parent_invoice_id' => null], null],
+    'field absent' => [[], null],
+]);
+
 it('marks the mirror row paid and dispatches VorgioInvoicePaid on invoice.paid', function (): void {
     Event::fake([VorgioInvoicePaid::class]);
 

@@ -231,5 +231,35 @@ it('POSTs /v1/invoices/{id}/cancel with the operationId-derived Idempotency-Key'
         ->and((string) $req->getUri())->toBe('https://vorgio.test/api/v1/invoices/inv_1/cancel')
         ->and($req->getHeaderLine('Idempotency-Key'))
         ->toBe((new OperationDerivation($opId))->idempotencyKey('invoice.cancel'))
+        ->and((string) $req->getBody())->toBe('[]')
         ->and($response['data']['kind'])->toBe('storno');
+});
+
+it('keeps positional cancel($id, $operationId) callers working and sends no reason', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(201, ['data' => ['id' => 'inv_storno_1', 'kind' => 'storno']]),
+    ]);
+
+    $opId = Uuid::v7();
+    $client->invoices()->cancel('inv_1', $opId);
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect($req->getHeaderLine('Idempotency-Key'))
+        ->toBe((new OperationDerivation($opId))->idempotencyKey('invoice.cancel'))
+        ->and(json_decode((string) $req->getBody(), true))->not->toHaveKey('reason');
+});
+
+it('sends the given reason in the cancel body', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(201, ['data' => ['id' => 'inv_storno_1', 'kind' => 'storno']]),
+    ]);
+
+    $client->invoices()->cancel('inv_1', reason: 'Mitgliedschaft gekündigt');
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect(json_decode((string) $req->getBody(), true))->toBe(['reason' => 'Mitgliedschaft gekündigt']);
 });

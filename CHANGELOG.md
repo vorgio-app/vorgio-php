@@ -6,8 +6,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-11-21
+
+Minor release. `invoices()->cancel()` takes an optional Storno reason, and
+the release notes the server changes that reach the webhook mirror.
+Backwards compatible: existing `cancel($id, $operationId)` calls send the
+same request as before.
+
+### Added
+
+- `invoices()->cancel(string $id, ?string $operationId = null, ?string $reason = null)`:
+  the new third argument is sent as `reason`, and the server keeps it on the
+  Stornorechnung as `metadata.cancellation_reason`. When it is `null` the
+  body stays empty, exactly as before.
+
 ### Changed
 
+- The Vorgio scheduler now fires `invoice.sent` for every invoice it
+  generates from a recurring template, exactly once per invoice and with the
+  same payload as `POST /v1/invoices/{id}/send`. Before, a generated
+  invoice reached the webhook mirror only when it was sent by hand;
+  `VorgioInvoiceSent` now dispatches for each recurring cycle.
+- Invoices generated from a recurring template carry `parent_invoice_id`
+  (the template's id) in the API resource and the webhook payload. The
+  webhook controller already mapped it into `vorgio_invoices.parent_invoice_id`,
+  so the column is now filled for these children; every other invoice keeps
+  `null`.
+- Positions with `mode: fixed` may now have a negative `amount_cents` (for
+  example a "minus instalments already paid" line). The invoice total must
+  stay at or above zero: otherwise `invoices()->create()` / `update()` throws
+  a `VorgioValidationException` with an error on `positions`. Stornorechnungen
+  are unaffected. No SDK code changes.
 - The Vorgio API now refuses `PATCH /v1/invoices/{id}` on a finalised invoice,
   `metadata` included, so `invoices()->update()` throws a
   `VorgioValidationException` with an empty `$errors` map and a `problemType()`

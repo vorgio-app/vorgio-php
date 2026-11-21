@@ -167,8 +167,9 @@ $vorgio->subscriptions()->stop($templateId, operationId: $opId);
 
 // Issue a Stornorechnung for a finalised invoice (UStG §14c-compliant
 // legal cancellation). Use this for the open child invoice, not the
-// recurring template itself.
-$vorgio->invoices()->cancel('inv_abc', operationId: $opId);
+// recurring template itself. `reason` is optional: the server keeps it on
+// the Stornorechnung as `metadata.cancellation_reason`.
+$vorgio->invoices()->cancel('inv_abc', operationId: $opId, reason: 'Mitgliedschaft gekündigt');
 ```
 
 See `examples/recurring-billing.php` for an end-to-end smoke flow.

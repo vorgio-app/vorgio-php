@@ -100,14 +100,17 @@ class Invoices extends AbstractResource
      * invoice. The original stays in place — required by UStG §14c / GoBD —
      * and the server creates a reversing invoice in its stead.
      *
+     * @param  string|null  $reason  Why the invoice is cancelled. The server
+     *   keeps it on the Stornorechnung as `metadata.cancellation_reason`;
+     *   `null` leaves it out of the request body entirely.
      * @return array<string, mixed>  The Stornorechnung resource.
      */
-    public function cancel(string $id, ?string $operationId = null): array
+    public function cancel(string $id, ?string $operationId = null, ?string $reason = null): array
     {
         return $this->request(
             'POST',
             '/invoices/'.rawurlencode($id).'/cancel',
-            [],
+            $reason === null ? [] : ['reason' => $reason],
             [],
             $this->idempotencyHeader($operationId, 'invoice.cancel'),
         );
