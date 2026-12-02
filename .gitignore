@@ -10,3 +10,5 @@
 /.vscode/
 .DS_Store
 .gitkeep
+.env
+.claude/.work-issue-active
