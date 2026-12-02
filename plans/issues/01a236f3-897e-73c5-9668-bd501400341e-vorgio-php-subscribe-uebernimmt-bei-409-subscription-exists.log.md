@@ -214,3 +214,16 @@ Goal incl. VERSION 0.6.0, CHANGELOG `## [0.6.0] — 2026-12-02` (Added/Changed a
 ## Step 2 — approved (2026-12-02)
 
 snagio: ticked
+commit: 719cc23
+
+## Decision (2026-12-02)
+
+**Browser test skipped.** The user chose to skip it: library without UI; the acceptance criteria are covered by the Pest tests.
+
+## Browser test (2026-12-02)
+
+- **Result:** SKIPPED — library without UI; acceptance criteria covered by tests/VorgioClientTest.php and tests/Laravel/BillableTraitTest.php (user decision)
+
+## Full suite (2026-12-02)
+
+- **Result:** GREEN — composer test, reported by the user
