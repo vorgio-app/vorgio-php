@@ -13,6 +13,7 @@ use Psr\Http\Message\ResponseInterface;
 use Vorgio\Exception\VorgioApiException;
 use Vorgio\Exception\VorgioException;
 use Vorgio\Exception\VorgioRateLimitedException;
+use Vorgio\Exception\VorgioSubscriptionExistsException;
 use Vorgio\Exception\VorgioValidationException;
 use Vorgio\Resource\Checkouts;
 use Vorgio\Resource\Clients;
@@ -344,6 +345,15 @@ class VorgioClient
             throw new VorgioValidationException(
                 $message,
                 $errors,
+                $decoded,
+                $rawBody,
+                $requestId,
+            );
+        }
+
+        if ($status === 409 && ($decoded['type'] ?? null) === VorgioSubscriptionExistsException::TYPE) {
+            throw new VorgioSubscriptionExistsException(
+                $message,
                 $decoded,
                 $rawBody,
                 $requestId,

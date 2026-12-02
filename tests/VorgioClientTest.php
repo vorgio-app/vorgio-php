@@ -7,6 +7,7 @@ use GuzzleHttp\Psr7\Request;
 use Vorgio\Exception\VorgioApiException;
 use Vorgio\Exception\VorgioException;
 use Vorgio\Exception\VorgioRateLimitedException;
+use Vorgio\Exception\VorgioSubscriptionExistsException;
 use Vorgio\Exception\VorgioValidationException;
 use Vorgio\Support\RetryPolicy;
 use Vorgio\VorgioClient;
@@ -165,6 +166,96 @@ it('throws generic VorgioApiException for other 4xx/5xx', function (): void {
         expect($e->getCode())->toBe(404)
             ->and($e->getMessage())->toContain('Not Found')
             ->and($e->getMessage())->toContain('No such client.');
+    }
+});
+
+it('throws VorgioSubscriptionExistsException for a 409 subscription-exists problem', function (): void {
+    $existing = [
+        'id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b',
+        'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
+        'is_recurring_template' => true,
+        'every' => 'yearly',
+    ];
+
+    [$client, $history] = vorgioMockClient([
+        problemResponse(
+            409,
+            'Subscription exists',
+            'The client already has a running subscription.',
+            [
+                'type' => 'https://vorgio.app/problems/subscription-exists',
+                'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
+                'invoice' => $existing,
+            ],
+            ['X-Request-Id' => 'req_409'],
+        ),
+    ]);
+
+    try {
+        $client->request('POST', '/checkouts', ['x' => 1]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioSubscriptionExistsException $e) {
+        expect($e)->toBeInstanceOf(VorgioApiException::class)
+            ->and($e->getCode())->toBe(409)
+            ->and($e->statusCode)->toBe(409)
+            ->and($e->problemType())->toBe(VorgioSubscriptionExistsException::TYPE)
+            ->and($e->problem['title'])->toBe('Subscription exists')
+            ->and($e->existingInvoice())->toBe($existing)
+            ->and($e->clientId())->toBe('0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e')
+            ->and($e->requestId)->toBe('req_409')
+            ->and($e->getMessage())->toBe('Subscription exists: The client already has a running subscription.');
+    }
+
+    expect($history)->toHaveCount(1);
+});
+
+it('returns an empty existing invoice and null client id when the 409 problem lacks them', function (): void {
+    [$client] = vorgioMockClient([
+        problemResponse(409, 'Subscription exists', '', [
+            'type' => 'https://vorgio.app/problems/subscription-exists',
+        ]),
+    ]);
+
+    try {
+        $client->request('POST', '/checkouts', ['x' => 1]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioSubscriptionExistsException $e) {
+        expect($e->existingInvoice())->toBe([])
+            ->and($e->clientId())->toBeNull();
+    }
+});
+
+it('keeps other 409 problems a plain VorgioApiException', function (): void {
+    [$client] = vorgioMockClient([
+        problemResponse(409, 'Idempotency conflict', 'Key reused with a different body.', [
+            'type' => 'https://vorgio.app/problems/idempotency-conflict',
+            'invoice' => ['id' => 'inv_1'],
+        ]),
+    ]);
+
+    try {
+        $client->request('POST', '/checkouts', ['x' => 1]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioApiException $e) {
+        expect($e)->not->toBeInstanceOf(VorgioSubscriptionExistsException::class)
+            ->and($e->getCode())->toBe(409)
+            ->and($e->problemType())->toBe('https://vorgio.app/problems/idempotency-conflict');
+    }
+});
+
+it('does not type a subscription-exists problem that arrives with a status other than 409', function (): void {
+    [$client] = vorgioMockClient([
+        problemResponse(400, 'Bad Request', '', [
+            'type' => 'https://vorgio.app/problems/subscription-exists',
+        ]),
+    ]);
+
+    try {
+        $client->request('POST', '/checkouts', ['x' => 1]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioApiException $e) {
+        expect($e)->not->toBeInstanceOf(VorgioSubscriptionExistsException::class)
+            ->and($e->getCode())->toBe(400);
     }
 });
 
