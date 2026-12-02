@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-02
+
+Minor release. A second `subscribe()` for a client Vorgio already bills
+recurringly no longer fails: the SDK types the server's 409
+`subscription-exists` problem and the `Billable` trait adopts the existing
+subscription when the cadence matches. Backwards compatible: the new
+exception extends `VorgioApiException`, so existing catches keep working.
+
+### Added
+
+- `Vorgio\Exception\VorgioSubscriptionExistsException`, thrown for HTTP 409
+  with problem type `https://vorgio.app/problems/subscription-exists` (by
+  `checkouts()->create()` and `subscriptions()->start()`). `existingInvoice()`
+  returns the running recurring template, `clientId()` its client. Other
+  409s stay a plain `VorgioApiException`.
+- `VorgioSubscriptionStarted::$adopted` (`bool`, default `false`): `true`
+  when `subscribe()` took over an existing subscription instead of creating
+  one.
+
+### Changed
+
+- `Billable::subscribe()` adopts the existing subscription when the server
+  answers 409 `subscription-exists` and the running template has the
+  requested `every`: it writes the local `vorgio_subscriptions` row for the
+  existing template (its `next_invoice_at`, not the request's), marks the
+  operation completed and dispatches `VorgioSubscriptionStarted` with
+  `adopted: true`. This closes the gap where a caller rolled back its own
+  transaction around `subscribe()` and the retry failed. With a different
+  cadence it throws `VorgioSubscriptionExistsException` and marks the
+  operation failed, as before for any 4xx. When no local billable existed,
+  adoption also creates one and fires `VorgioCustomerCreated`.
+
 ## [0.5.0] — 2026-11-21
 
 Minor release. `invoices()->cancel()` takes an optional Storno reason, and

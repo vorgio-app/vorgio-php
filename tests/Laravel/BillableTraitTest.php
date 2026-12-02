@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Event;
+use Vorgio\Exception\VorgioApiException;
+use Vorgio\Exception\VorgioSubscriptionExistsException;
+use Vorgio\Exception\VorgioValidationException;
 use Vorgio\Laravel\Events\VorgioBillingCycleChanged;
 use Vorgio\Laravel\Events\VorgioCustomerCreated;
 use Vorgio\Laravel\Events\VorgioSubscriptionStarted;
@@ -49,7 +52,10 @@ it('starts a subscription and persists the polymorphic mapping', function (): vo
         ->and($req->getHeaderLine('Idempotency-Key'))->not->toBe('');
 
     Event::assertDispatched(VorgioCustomerCreated::class);
-    Event::assertDispatched(VorgioSubscriptionStarted::class);
+    Event::assertDispatched(
+        VorgioSubscriptionStarted::class,
+        fn (VorgioSubscriptionStarted $e): bool => $e->subscription->is($sub) && $e->adopted === false,
+    );
 });
 
 it('lifts a nested invoice `metadata` key to the checkout top level', function (): void {
@@ -137,6 +143,125 @@ it('queue-retry replay: the same persisted Operation produces the same Idempoten
 
     expect($first->getHeaderLine('Idempotency-Key'))->toBe($second->getHeaderLine('Idempotency-Key'))
         ->and(Operation::query()->where('operation_id', $opIdBefore)->count())->toBe(1);
+});
+
+/**
+ * 409 `subscription-exists` problem as `/v1/checkouts` sends it: the existing
+ * recurring template as `invoice`, its client as `client_id`.
+ *
+ * @param  array<string, mixed>  $invoice  Overrides for the existing template.
+ */
+function subscriptionExistsResponse(array $invoice = []): GuzzleHttp\Psr7\Response
+{
+    return problemResponse(409, 'Subscription exists', 'The client already has a running subscription.', [
+        'type' => VorgioSubscriptionExistsException::TYPE,
+        'client_id' => 'cli_existing',
+        'invoice' => array_merge([
+            'id' => 'inv_existing',
+            'client_id' => 'cli_existing',
+            'is_recurring_template' => true,
+            'every' => 'yearly',
+            'next_invoice_at' => '2027-05-16',
+            'recurring_stopped_at' => null,
+        ], $invoice),
+    ]);
+}
+
+it('adopts the existing subscription on a 409 subscription-exists with the same cadence', function (): void {
+    Event::fake([VorgioCustomerCreated::class, VorgioSubscriptionStarted::class]);
+
+    $history = vorgioBindMockClient([subscriptionExistsResponse()]);
+
+    $assoc = TestAssociation::create(['name' => 'Verein', 'email' => 'kasse@verein.test']);
+    $sub = $assoc->subscribe('yearly', [
+        'positions' => [['mode' => 'fixed', 'amount_cents' => 9900]],
+        'next_invoice_at' => '2030-01-01',
+    ]);
+
+    // next_invoice_at comes from the existing template, not from the request.
+    expect($sub->vorgio_invoice_id)->toBe('inv_existing')
+        ->and($sub->every)->toBe('yearly')
+        ->and($sub->next_invoice_at?->toDateString())->toBe('2027-05-16')
+        ->and($sub->isActive())->toBeTrue()
+        ->and($assoc->fresh()->vorgioClientId())->toBe('cli_existing')
+        ->and(Operation::query()->sole()->status)->toBe(Operation::STATUS_COMPLETED)
+        ->and(count($history))->toBe(1);
+
+    Event::assertDispatched(
+        VorgioSubscriptionStarted::class,
+        fn (VorgioSubscriptionStarted $e): bool => $e->subscription->is($sub) && $e->adopted === true,
+    );
+});
+
+it('rethrows a 409 subscription-exists whose cadence differs, leaving no local subscription', function (): void {
+    Event::fake([VorgioCustomerCreated::class, VorgioSubscriptionStarted::class]);
+
+    vorgioBindMockClient([subscriptionExistsResponse(['every' => 'monthly'])]);
+
+    $assoc = TestAssociation::create(['name' => 'Verein', 'email' => 'kasse@verein.test']);
+
+    try {
+        $assoc->subscribe('yearly', ['positions' => []]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioSubscriptionExistsException $e) {
+        expect($e->existingInvoice()['id'])->toBe('inv_existing')
+            ->and($e->existingInvoice()['every'])->toBe('monthly')
+            ->and($e->clientId())->toBe('cli_existing');
+    }
+
+    expect(Subscription::query()->count())->toBe(0)
+        ->and(VorgioBillable::query()->count())->toBe(0)
+        ->and(Operation::query()->sole()->status)->toBe(Operation::STATUS_FAILED);
+
+    Event::assertNotDispatched(VorgioSubscriptionStarted::class);
+});
+
+it('rethrows a 409 subscription-exists that lacks the client id or template id instead of adopting', function (array $extra): void {
+    vorgioBindMockClient([
+        problemResponse(409, 'Subscription exists', '', ['type' => VorgioSubscriptionExistsException::TYPE] + $extra),
+    ]);
+
+    $assoc = TestAssociation::create(['name' => 'X', 'email' => 'x@y.z']);
+
+    expect(fn () => $assoc->subscribe('yearly', ['positions' => []]))
+        ->toThrow(VorgioSubscriptionExistsException::class);
+
+    expect(Subscription::query()->count())->toBe(0)
+        ->and(Operation::query()->sole()->status)->toBe(Operation::STATUS_FAILED);
+})->with([
+    'no client_id' => [['invoice' => ['id' => 'inv_existing', 'every' => 'yearly']]],
+    'no invoice id' => [['client_id' => 'cli_existing', 'invoice' => ['every' => 'yearly']]],
+]);
+
+it('does not adopt on a 409 of another problem type', function (): void {
+    vorgioBindMockClient([problemResponse(409, 'Conflict', 'Something else conflicts.')]);
+
+    $assoc = TestAssociation::create(['name' => 'X', 'email' => 'x@y.z']);
+
+    try {
+        $assoc->subscribe('yearly', ['positions' => []]);
+        expect(true)->toBeFalse('expected exception');
+    } catch (VorgioApiException $e) {
+        expect($e)->not->toBeInstanceOf(VorgioSubscriptionExistsException::class)
+            ->and($e->statusCode)->toBe(409);
+    }
+
+    expect(Subscription::query()->count())->toBe(0)
+        ->and(Operation::query()->sole()->status)->toBe(Operation::STATUS_FAILED);
+});
+
+it('marks the operation failed and rethrows on a 422 from subscribe', function (): void {
+    vorgioBindMockClient([
+        problemResponse(422, 'Validation failed', '', ['errors' => ['invoice.positions' => ['required']]]),
+    ]);
+
+    $assoc = TestAssociation::create(['name' => 'X', 'email' => 'x@y.z']);
+
+    expect(fn () => $assoc->subscribe('yearly', ['positions' => []]))
+        ->toThrow(VorgioValidationException::class);
+
+    expect(Subscription::query()->count())->toBe(0)
+        ->and(Operation::query()->sole()->status)->toBe(Operation::STATUS_FAILED);
 });
 
 it('changes the billing cycle in place via subscriptions()->changeCycle', function (): void {

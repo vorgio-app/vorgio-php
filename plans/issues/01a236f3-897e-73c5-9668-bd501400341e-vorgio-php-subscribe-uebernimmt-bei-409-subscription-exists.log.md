@@ -142,3 +142,75 @@ Goal met (typed 409 on exact type, accessors, other 409 / other status stay plai
 ## Step 1 — approved (2026-12-02)
 
 snagio: ticked
+commit: d26c202
+
+## Step 2 — started (2026-12-02)
+
+base_sha: d26c202e0185102ec5287739989b8c694a43d457
+mode: fresh
+
+## Step 2 — implemented (2026-12-02)
+
+base_sha: d26c202
+
+### Changed
+- `src/Laravel/Billable.php` — `subscribe()`'s `apiCall` catches `VorgioSubscriptionExistsException`; adopts (synthesized `['data' => ['client_id', 'invoice']]`, by-reference `$adopted = true`) only when `clientId()` is set, `existingInvoice()['id']` is set and `existingInvoice()['every'] === $every`, else rethrows so `runOperation()` marks `failed`; `onSuccess` passes `adopted:` to the event; docblock + `@throws`.
+- `src/Laravel/Events/VorgioSubscriptionStarted.php` — `public readonly bool $adopted = false` (D4).
+- `src/VorgioClient.php` — `VERSION` 0.5.0 → 0.6.0 (D5).
+- `tests/Laravel/BillableTraitTest.php` — helper `subscriptionExistsResponse()` (server's 409 shape); tests: adopt (row, `vorgio_invoice_id`, `next_invoice_at` from template not request, billable `cli_existing`, operation `completed`, event `adopted === true`), cadence mismatch (typed exception with template, no subscription, no billable, operation `failed`, no event), 409 lacking `client_id` (rethrow, `failed`), other-type 409 (plain `VorgioApiException`, `failed`), 422 (`VorgioValidationException`, `failed`); success path now asserts `adopted === false`.
+- `CHANGELOG.md` — `## [0.6.0] — 2026-12-02` (Added: exception, `adopted`; Changed: `subscribe()` adopts, incl. `VorgioCustomerCreated` note).
+- `README.md` — Errors section catches `VorgioSubscriptionExistsException`; `subscribe()` comment explains adoption/exception; paragraph on `VorgioSubscriptionStarted::$adopted`.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Laravel/BillableTraitTest.php → Tests:    16 passed (58 assertions)
+vendor/bin/pest --filter='User-Agent headers' → Tests:    1 passed (3 assertions)
+composer lint → {"files":[]} (clean)
+composer stan → [OK] No errors
+```
+tree: 20d5681116cba67e6731224e68fee39f662e3eea
+
+### Self-critique
+- `$adopted` must be captured by reference in **both** closures: `onSuccess` is created before `apiCall` runs, a by-value capture would always read `false`. The adopt test's `adopted === true` assertion proves the wiring.
+- Adoption guard uses `isset($existing['id'])` — an empty-string id would pass and store `''`. The server always sends a UUID; no dedicated test for a missing `invoice.id` (the missing-`client_id` test covers the same rethrow branch).
+- Tag `v0.6.0` deliberately not created (D5); CHANGELOG date is today.
+- Adoption on a rolled-back caller transaction also calls `upsertVorgioBillable()` → `VorgioCustomerCreated` fires when no local billable exists (plan Risk); documented in CHANGELOG, not asserted in the adopt test.
+
+### Pressure-test questions for the reviewer
+1. Mismatch path: is there really no local `Subscription`/`VorgioBillable` row and is the operation `failed`? (test "rethrows a 409 subscription-exists whose cadence differs…")
+2. Does the adopted `Subscription` take `next_invoice_at` from the template (2027-05-16) and not the request (2030-01-01)?
+3. Is the README/CHANGELOG wording accurate against the server's 409 payload (`../vorgio/app/Http/Controllers/Api/V1/CheckoutController.php:77`)?
+
+## Step 2 — reviewed (2026-12-02)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `tests/Laravel/BillableTraitTest.php:219` — the "lacks the client id" rethrow test became a two-row dataset (`no client_id`, `no invoice id`), pinning the `! isset($existing['id'])` guard the self-critique named as untested (+7/−5 lines) — `vendor/bin/pest tests/Laravel/BillableTraitTest.php` → 17 passed (61 assertions); `composer lint` clean; `composer stan` [OK] No errors
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal incl. VERSION 0.6.0, CHANGELOG `## [0.6.0] — 2026-12-02` (Added/Changed as specified), README Errors + subscribe() + `adopted` paragraph · Verify run by me (tree MATCH, all fast): `vendor/bin/pest tests/Laravel/BillableTraitTest.php` → 16 passed (58 assertions) before my change, 17 passed (61) after; `vendor/bin/pest --filter='User-Agent headers'` → 1 passed (3 assertions); `composer lint` clean · `composer stan` [OK] No errors · conventions: Non-negotiables (4xx marks failed via runOperation catch of VorgioApiException; no retry of 409; matched by problem type via the typed exception, not message; no PII; additive public API noted in CHANGELOG), Framework correctness (strict_types, readonly named-friendly event ctor, no Illuminate in SDK core), Tests & hygiene (Pest in tests/Laravel, scoped runs) · self-critique: by-reference `$adopted` in both closures verified (adopt test asserts `adopted === true`, success test `=== false`); empty-id guard now tested for absence; no tag created; VorgioCustomerCreated-on-adoption documented in CHANGELOG · scope: only the step's files · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Yes. Rethrow happens inside `apiCall`, so `runOperation()` (Billable.php:480) catches it as `VorgioApiException`, marks the row `failed` and rethrows before `onSuccess` (the only writer of `VorgioBillable`/`Subscription`) runs. The test asserts `Subscription::count() === 0`, `VorgioBillable::count() === 0`, operation `failed`, no `VorgioSubscriptionStarted`.
+2. Yes. `onSuccess` reads `next_invoice_at` from `$data['invoice']`, which on adoption is the problem's `invoice` (the template); the request's `next_invoice_at` lives only in `$payload['invoice']` and is never read there. The adopt test sends `2030-01-01` and asserts `2027-05-16`.
+3. Accurate. `../vorgio/app/Exceptions/Handler.php:96-107` renders `subscription-exists` (409) with extra `client_id` and `invoice` = `InvoiceResource` of the template; the documented example at `CheckoutController.php:77` carries `every`, `next_invoice_at`, `is_recurring_template` — exactly the fields the SDK reads, and the shape the test helper mirrors.
+
+## Step 2 — approved (2026-12-02)
+
+snagio: ticked

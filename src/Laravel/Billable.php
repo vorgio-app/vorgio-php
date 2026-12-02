@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Event;
 use InvalidArgumentException;
 use Throwable;
 use Vorgio\Exception\VorgioApiException;
+use Vorgio\Exception\VorgioSubscriptionExistsException;
 use Vorgio\Laravel\Events\VorgioBillingCycleChanged;
 use Vorgio\Laravel\Events\VorgioCustomerCreated;
 use Vorgio\Laravel\Events\VorgioSubscriptionStarted;
@@ -178,6 +179,17 @@ trait Billable
      * @param  array<string, mixed>  $clientPayload  Optional. When omitted
      *   the trait derives client name + email from the model. Pass
      *   explicitly for full control.
+     *
+     * When Vorgio already runs a subscription for this client (HTTP 409
+     * `subscription-exists`, e.g. after the caller rolled back the local
+     * rows of an earlier successful call) and its cadence equals `$every`,
+     * the existing subscription is adopted: the local row points at the
+     * existing template and `VorgioSubscriptionStarted` fires with
+     * `adopted: true`.
+     *
+     * @throws VorgioSubscriptionExistsException when the existing
+     *   subscription has a different cadence (or the problem lacks the
+     *   template or client id); the operation is marked failed.
      */
     public function subscribe(string $every, array $invoicePayload, array $clientPayload = []): Subscription
     {
@@ -205,13 +217,42 @@ trait Billable
             $payload['metadata'] = $metadata;
         }
 
+        // Set by `apiCall` when the server refuses with 409
+        // subscription-exists and we take over the existing template
+        // instead; read by `onSuccess` for the event's `adopted` flag.
+        $adopted = false;
+
         return $this->runOperation(
             purpose: Operation::PURPOSE_SUBSCRIBE,
-            apiCall: fn (VorgioClient $client, string $opId) => $client->subscriptions()->start(
-                $payload,
-                operationId: $opId,
-            ),
-            onSuccess: function (array $response) use ($every): Subscription {
+            apiCall: function (VorgioClient $client, string $opId) use ($payload, $every, &$adopted): array {
+                try {
+                    return $client->subscriptions()->start(
+                        $payload,
+                        operationId: $opId,
+                    );
+                } catch (VorgioSubscriptionExistsException $e) {
+                    // Vorgio already runs a subscription for this client —
+                    // typically because the caller rolled back the local
+                    // rows of an earlier, successful subscribe(). Adopt it
+                    // only when it is the same cadence; anything else is a
+                    // real conflict the caller has to resolve, so rethrow
+                    // and let runOperation() mark the operation failed.
+                    $existing = $e->existingInvoice();
+                    $clientId = $e->clientId();
+
+                    if ($clientId === null
+                        || ! isset($existing['id'])
+                        || ($existing['every'] ?? null) !== $every
+                    ) {
+                        throw $e;
+                    }
+
+                    $adopted = true;
+
+                    return ['data' => ['client_id' => $clientId, 'invoice' => $existing]];
+                }
+            },
+            onSuccess: function (array $response) use ($every, &$adopted): Subscription {
                 $data = $response['data'] ?? $response;
                 $clientId = (string) ($data['client_id'] ?? $data['client']['id']);
                 $invoice = $data['invoice'] ?? [];
@@ -228,7 +269,7 @@ trait Billable
                     'started_at' => now(),
                 ]);
 
-                Event::dispatch(new VorgioSubscriptionStarted($subscription));
+                Event::dispatch(new VorgioSubscriptionStarted($subscription, adopted: $adopted));
 
                 return $subscription;
             },

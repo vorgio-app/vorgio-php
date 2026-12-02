@@ -57,7 +57,7 @@ leaves the caller without a local subscription. The change lands in `VorgioClien
 - **Risks:** `requestRaw()` shares `throwForResponse()` — a 409 there now may be typed too, which is harmless (subclass).
 - **Walkthrough:** none
 
-### Step 2 — subscribe() adopts the existing subscription on a matching 409, releases 0.6.0 with CHANGELOG and README — ⬜ todo
+### Step 2 — subscribe() adopts the existing subscription on a matching 409, releases 0.6.0 with CHANGELOG and README — ✅ done
 
 - **Goal:** In `subscribe()`'s `apiCall`, catch `VorgioSubscriptionExistsException`; when `existingInvoice()['id']` is set and `existingInvoice()['every'] === $every`, return `['data' => ['client_id' => clientId(), 'invoice' => existingInvoice()]]` and set a by-reference `$adopted = true`; otherwise rethrow. `VorgioSubscriptionStarted` gains `public readonly bool $adopted = false` and `onSuccess` passes the flag. `VERSION` = `0.6.0`; `CHANGELOG.md` gets `## [0.6.0] — <date>` (Added: exception, `adopted`; Changed: `subscribe()` adopts); README's `subscribe()` section explains the adoption and the exception.
 - **Files:** `src/Laravel/Billable.php` — `subscribe()`; `src/Laravel/Events/VorgioSubscriptionStarted.php` — `adopted`; `tests/Laravel/BillableTraitTest.php` — adopt (row, `vorgio_invoice_id`, `next_invoice_at`, operation `completed`, event `adopted === true`), mismatch (exception with template, no row, operation `failed`), other 409 and a 422 (operation `failed`, plain exception), success path asserts `adopted === false`; `src/VorgioClient.php` — `VERSION`; `CHANGELOG.md`; `README.md`.

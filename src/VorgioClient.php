@@ -41,7 +41,7 @@ use Vorgio\Util\Uuid;
  */
 class VorgioClient
 {
-    public const VERSION = '0.5.0';
+    public const VERSION = '0.6.0';
 
     /**
      * Default request timeout in seconds. Overridable per call via the

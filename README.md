@@ -201,12 +201,17 @@ verbatim, including the surrounding quotes.
 ```php
 use Vorgio\Exception\VorgioApiException;
 use Vorgio\Exception\VorgioRateLimitedException;
+use Vorgio\Exception\VorgioSubscriptionExistsException;
 use Vorgio\Exception\VorgioValidationException;
 
 try {
     $vorgio->checkouts()->create($body);
 } catch (VorgioValidationException $e) {
     // 422 — $e->errors is the field => messages map
+} catch (VorgioSubscriptionExistsException $e) {
+    // 409 subscription-exists — the client already has a running
+    // subscription; $e->existingInvoice() is its recurring template,
+    // $e->clientId() the client
 } catch (VorgioRateLimitedException $e) {
     // 429 — $e->retryAfter is the seconds you should wait
 } catch (VorgioApiException $e) {
@@ -333,7 +338,10 @@ Then the model gains:
 
 ```php
 // Start a recurring subscription. Idempotent: a second call returns the
-// existing subscription without hitting the API.
+// existing subscription without hitting the API. If Vorgio already runs a
+// subscription for this client (e.g. you rolled back the local rows of an
+// earlier call) with the same cadence, it is adopted instead of failing;
+// a different cadence throws VorgioSubscriptionExistsException.
 $subscription = $association->subscribe('monthly', [
     'subject'   => 'Mitgliedsbeitrag',
     'tax_rate'  => 19,
@@ -371,6 +379,12 @@ Event::listen(VorgioInvoicePaid::class, function (VorgioInvoicePaid $event): voi
     // $event->webhookEvent — Vorgio\WebhookEvent (raw, full server payload)
 });
 ```
+
+`subscribe()` itself dispatches `VorgioSubscriptionStarted`; its `adopted`
+flag is `true` when the call took over an existing subscription (409
+`subscription-exists` with the same cadence) instead of creating one, so a
+listener can skip a "welcome" mail for a subscription that was already
+running.
 
 See `examples/cashier-style.php` for a sketch of the full flow.
 
