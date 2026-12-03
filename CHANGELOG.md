@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Invoices::accept($id, $payload = [], $operationId = null)` for the new
+  `POST /v1/invoices/{id}/accept` endpoint (needs `invoices:write`). Accepts
+  an issued offer; the optional body `['accepted_at' => 'YYYY-MM-DD']`
+  defaults to today on the server. Returns the invoice resource. The server
+  answers 422 for invoices, draft offers and offers that are already
+  accepted, and 404 for another team's offer. The `Idempotency-Key` derives
+  from `$operationId` with the purpose `invoice.accept`.
+
 ## [0.6.0] — 2026-12-02
 
 Minor release. A second `subscribe()` for a client Vorgio already bills

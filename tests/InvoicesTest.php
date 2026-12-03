@@ -95,6 +95,66 @@ it('mark-paid works without a body', function (): void {
     expect((string) $req->getBody())->toBe('[]');
 });
 
+it('accepts an offer', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(200, ['data' => ['id' => 'off_1', 'accepted_at' => '2026-05-10']]),
+    ]);
+
+    $response = $client->invoices()->accept('off_1', ['accepted_at' => '2026-05-10']);
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect($req->getMethod())->toBe('POST')
+        ->and((string) $req->getUri())->toBe('https://vorgio.test/api/v1/invoices/off_1/accept')
+        ->and(json_decode((string) $req->getBody(), true))->toBe(['accepted_at' => '2026-05-10'])
+        ->and($response['data']['accepted_at'])->toBe('2026-05-10');
+});
+
+it('accept works without a body', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(200, ['data' => []]),
+    ]);
+
+    $client->invoices()->accept('off_1');
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect($req->getMethod())->toBe('POST')
+        ->and((string) $req->getUri())->toBe('https://vorgio.test/api/v1/invoices/off_1/accept')
+        ->and((string) $req->getBody())->toBe('[]');
+});
+
+it('derives the accept Idempotency-Key from the operationId', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(200, ['data' => []]),
+    ]);
+
+    $opId = Uuid::v7();
+    $client->invoices()->accept('off_1', operationId: $opId);
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect($req->getHeaderLine('Idempotency-Key'))
+        ->toBe((new OperationDerivation($opId))->idempotencyKey('invoice.accept'));
+});
+
+it('sends an auto-generated Idempotency-Key on accept without an operationId', function (): void {
+    [$client, $history] = vorgioMockClient([
+        jsonResponse(200, ['data' => []]),
+    ]);
+
+    $client->invoices()->accept('off_1');
+
+    /** @var Request $req */
+    $req = $history[0]['request'];
+
+    expect($req->getHeaderLine('Idempotency-Key'))
+        ->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/');
+});
+
 it('deletes an invoice', function (): void {
     [$client, $history] = vorgioMockClient([
         jsonResponse(204, []),

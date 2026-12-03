@@ -78,6 +78,7 @@ See [`examples/checkout.php`](examples/checkout.php) for a runnable script.
 | `DELETE /v1/invoices/{id}`             | `$vorgio->invoices()->delete($id)`          |
 | `POST /v1/invoices/{id}/send`          | `$vorgio->invoices()->send($id, $body)`     |
 | `POST /v1/invoices/{id}/mark-paid`     | `$vorgio->invoices()->markPaid($id, $body)` |
+| `POST /v1/invoices/{id}/accept`        | `$vorgio->invoices()->accept($id, $body)`   |
 | `GET  /v1/invoices/{id}/pdf`           | `$vorgio->invoices()->pdf($id)`             |
 | `GET  /v1/clients`                     | `$vorgio->clients()->list($query)`          |
 | `POST /v1/clients`                     | `$vorgio->clients()->create($body)`         |

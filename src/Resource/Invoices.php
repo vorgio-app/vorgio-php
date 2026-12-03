@@ -81,6 +81,9 @@ class Invoices extends AbstractResource
     }
 
     /**
+     * Mark an issued, open invoice as paid. Offers are accepted, never paid:
+     * use {@see accept()} for those.
+     *
      * @param  array{paid_at?: string}  $payload
      * @return array<string, mixed>
      */
@@ -92,6 +95,25 @@ class Invoices extends AbstractResource
             $payload,
             [],
             $this->idempotencyHeader($operationId, 'invoice.mark-paid'),
+        );
+    }
+
+    /**
+     * Accept an issued offer. The server stores the date in `accepted_at`
+     * (today when `$payload` leaves it out) and answers 422 for invoices,
+     * draft offers and offers that are already accepted.
+     *
+     * @param  array{accepted_at?: string}  $payload  `accepted_at` as `YYYY-MM-DD`.
+     * @return array<string, mixed>  The invoice resource.
+     */
+    public function accept(string $id, array $payload = [], ?string $operationId = null): array
+    {
+        return $this->request(
+            'POST',
+            '/invoices/'.rawurlencode($id).'/accept',
+            $payload,
+            [],
+            $this->idempotencyHeader($operationId, 'invoice.accept'),
         );
     }
 
