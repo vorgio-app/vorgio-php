@@ -16,6 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepted, and 404 for another team's offer. The `Idempotency-Key` derives
   from `$operationId` with the purpose `invoice.accept`.
 
+### Changed
+
+- The invoice resource and webhook payloads (`data.invoice.accepted_at`)
+  carry a new `accepted_at` field: the acceptance date of an offer, always
+  `null` for invoices. An offer's acceptance date no longer lives in
+  `paid_at`. No SDK code changes.
+- `POST /v1/invoices/{id}/mark-paid` (`markPaid()`) now answers 422 for
+  offers, drafts, Stornorechnungen and cancelled invoices. Only issued, open
+  invoices can be marked paid; use `accept()` for offers. `paid_at` on an
+  offer in create or PATCH is now a validation error.
+- `DELETE /v1/invoices/{id}` (`delete()`) now also archives offers and
+  settled invoices (paid, Stornorechnung, cancelled). It answers 422 only for
+  open invoices. No SDK code changes.
+
 ## [0.6.0] — 2026-12-02
 
 Minor release. A second `subscribe()` for a client Vorgio already bills
