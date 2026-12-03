@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-03
+
+Minor release. `invoices()->accept()` covers the new endpoint for accepting
+offers, and the release notes the server changes around it: offers keep
+their acceptance date in `accepted_at`, `mark-paid` only takes issued, open
+invoices, and `DELETE` archives offers and settled invoices. Backwards
+compatible on the SDK side.
+
 ### Added
 
 - `Invoices::accept($id, $payload = [], $operationId = null)` for the new
